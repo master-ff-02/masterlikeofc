@@ -144,7 +144,7 @@ async def send_single_like_request(encrypted_like_payload, token_dict, url):
         'Expect': "100-continue",
         'X-Unity-Version': "2018.4.11f1",
         'X-GA': "v1 1",
-        'ReleaseVersion': "OB55"
+        'ReleaseVersion': "OB56"
     }
     try:
         async with aiohttp.ClientSession() as session:
@@ -201,7 +201,7 @@ def make_profile_check_request(encrypted_profile_payload, server_name, token_dic
         'Expect': "100-continue",
         'X-Unity-Version': "2018.4.11f1",
         'X-GA': "v1 1",
-        'ReleaseVersion': "OB55"
+        'ReleaseVersion': "OB56"
     }
     try:
         response = requests.post(url, data=edata, headers=headers, verify=False, timeout=10)

@@ -1,368 +1,297 @@
+# ═════════════════════════
+#  PROJECT   : FREE FIRE LIKE API (OB56)
+#  POWERED BY: Ꮇᴀꜱᴛᴇʀ
+#  TELEGRAM  : @mas1er_official
+#  CHANNEL   : https://t.me/mas1er_official
+#  VERSION   : 2.0.0
+# ═════════════════════════
 from flask import Flask, request, jsonify
 import asyncio
-from Crypto.Cipher import AES
-from Crypto.Util.Padding import pad
+import os
+import json
 import binascii
+from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
+
 import aiohttp
 import requests
-import json
+from Crypto.Cipher import AES
+from Crypto.Util.Padding import pad
+from google.protobuf.message import DecodeError
+
 import like_pb2
-import like_count_pb2
 import uid_generator_pb2
-import threading
-import urllib3
-import random
-
-# -------------------------------
-# API KEY CONFIGURATION
-# -------------------------------
-API_KEY = "MASTERR"  # Change this to your desired secret key
-WRONG_KEY_RESPONSE = {
-    "error": "I DEFINATELY FUCK YOU SO GO AND BUILD YOUR SELF AN API",
-    "credits": "@MASTER_FF_01"
-}
-# -------------------------------
-
-# Configuration
-TOKEN_BATCH_SIZE = 225
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-# Global State for Batch Management
-current_batch_indices = {}
-batch_indices_lock = threading.Lock()
-
-def get_next_batch_tokens(server_name, all_tokens):
-    if not all_tokens:
-        return []
-    
-    total_tokens = len(all_tokens)
-    
-    # If we have fewer tokens than batch size, use all available tokens
-    if total_tokens <= TOKEN_BATCH_SIZE:
-        return all_tokens
-    
-    with batch_indices_lock:
-        if server_name not in current_batch_indices:
-            current_batch_indices[server_name] = 0
-        
-        current_index = current_batch_indices[server_name]
-        
-        # Calculate the batch
-        start_index = current_index
-        end_index = start_index + TOKEN_BATCH_SIZE
-        
-        # If we reach or exceed the end, wrap around
-        if end_index > total_tokens:
-            remaining = end_index - total_tokens
-            batch_tokens = all_tokens[start_index:total_tokens] + all_tokens[0:remaining]
-        else:
-            batch_tokens = all_tokens[start_index:end_index]
-        
-        # Update the index for next time
-        next_index = (current_index + TOKEN_BATCH_SIZE) % total_tokens
-        current_batch_indices[server_name] = next_index
-        
-        return batch_tokens
-
-def get_random_batch_tokens(server_name, all_tokens):
-    """Alternative method: use random sampling for better distribution"""
-    if not all_tokens:
-        return []
-    
-    total_tokens = len(all_tokens)
-    
-    # If we have fewer tokens than batch size, use all available tokens
-    if total_tokens <= TOKEN_BATCH_SIZE:
-        return all_tokens.copy()
-    
-    # Randomly select tokens without replacement
-    return random.sample(all_tokens, TOKEN_BATCH_SIZE)
-
-def load_tokens(server_name, for_visit=False):
-    # AB for_visit KA KOI EFFECT NAHI HAI - dono same file se load honge
-    if server_name == "IND":
-        path = "token_ind.json"
-    elif server_name in {"BR", "US", "SAC", "NA"}:
-        path = "token_br.json"
-    else:
-        path = "token_bd.json"
-
-    try:
-        with open(path, "r") as f:
-            tokens = json.load(f)
-            if isinstance(tokens, list) and all(isinstance(t, dict) and "token" in t for t in tokens):
-                print(f"Loaded {len(tokens)} tokens from {path} for server {server_name}")
-                return tokens
-            else:
-                print(f"Warning: Token file {path} is not in the expected format. Returning empty list.")
-                return []
-    except FileNotFoundError:
-        print(f"Warning: Token file {path} not found. Returning empty list for server {server_name}.")
-        return []
-    except json.JSONDecodeError:
-        print(f"Warning: Token file {path} contains invalid JSON. Returning empty list.")
-        return []
-
-def encrypt_message(plaintext):
-    key = b'Yg&tc%DEuh6%Zc^8'
-    iv = b'6oyZDr22E3ychjM%'
-    cipher = AES.new(key, AES.MODE_CBC, iv)
-    padded_message = pad(plaintext, AES.block_size)
-    encrypted_message = cipher.encrypt(padded_message)
-    return binascii.hexlify(encrypted_message).decode('utf-8')
-
-def create_protobuf_message(user_id, region):
-    message = like_pb2.like()
-    message.uid = int(user_id)
-    message.region = region
-    return message.SerializeToString()
-
-def create_protobuf_for_profile_check(uid):
-    message = uid_generator_pb2.uid_generator()
-    message.krishna_ = int(uid)
-    message.teamXdarks = 1
-    return message.SerializeToString()
-
-def enc_profile_check_payload(uid):
-    protobuf_data = create_protobuf_for_profile_check(uid)
-    encrypted_uid = encrypt_message(protobuf_data)
-    return encrypted_uid
-
-async def send_single_like_request(encrypted_like_payload, token_dict, url):
-    edata = bytes.fromhex(encrypted_like_payload)
-    token_value = token_dict.get("token", "")
-    if not token_value:
-        print("Warning: send_single_like_request received an empty or invalid token_dict.")
-        return 999
-
-    headers = {
-        'User-Agent': "Dalvik/2.1.0 (Linux; U; Android 9; ASUS_Z01QD Build/PI)",
-        'Connection': "Keep-Alive",
-        'Accept-Encoding': "gzip",
-        'Authorization': f"Bearer {token_value}",
-        'Content-Type': "application/x-www-form-urlencoded",
-        'Expect': "100-continue",
-        'X-Unity-Version': "2018.4.11f1",
-        'X-GA': "v1 1",
-        'ReleaseVersion': "OB56"
-    }
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.post(url, data=edata, headers=headers, timeout=aiohttp.ClientTimeout(total=10)) as response:
-                if response.status != 200:
-                    print(f"Like request failed for token {token_value[:10]}... with status: {response.status}")
-                return response.status
-    except asyncio.TimeoutError:
-        print(f"Like request timed out for token {token_value[:10]}...")
-        return 998
-    except Exception as e:
-        print(f"Exception in send_single_like_request for token {token_value[:10]}...: {e}")
-        return 997
-
-async def send_likes_with_token_batch(uid, server_region_for_like_proto, like_api_url, token_batch_to_use):
-    if not token_batch_to_use:
-        print("No tokens provided in the batch to send_likes_with_token_batch.")
-        return []
-
-    like_protobuf_payload = create_protobuf_message(uid, server_region_for_like_proto)
-    encrypted_like_payload = encrypt_message(like_protobuf_payload)
-    
-    tasks = []
-    for token_dict_for_request in token_batch_to_use:
-        tasks.append(send_single_like_request(encrypted_like_payload, token_dict_for_request, like_api_url))
-    
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-    
-    successful_sends = sum(1 for r in results if isinstance(r, int) and r == 200)
-    failed_sends = len(token_batch_to_use) - successful_sends
-    print(f"Attempted {len(token_batch_to_use)} like sends from batch. Successful: {successful_sends}, Failed/Error: {failed_sends}")
-    return results
-
-def make_profile_check_request(encrypted_profile_payload, server_name, token_dict):
-    token_value = token_dict.get("token", "")
-    if not token_value:
-        print("Warning: make_profile_check_request received an empty token_dict.")
-        return None
-
-    if server_name == "IND":
-        url = "https://client.ind.freefiremobile.com/GetPlayerPersonalShow"
-    elif server_name in {"BR", "US", "SAC", "NA"}:
-        url = "https://client.us.freefiremobile.com/GetPlayerPersonalShow"
-    else:
-        url = "https://clientbp.ppmainecoonghj.com/GetPlayerPersonalShow"
-
-    edata = bytes.fromhex(encrypted_profile_payload)
-    headers = {
-        'User-Agent': "Dalvik/2.1.0 (Linux; U; Android 9; ASUS_Z01QD Build/PI)",
-        'Connection': "Keep-Alive",
-        'Accept-Encoding': "gzip",
-        'Authorization': f"Bearer {token_value}",
-        'Content-Type': "application/x-www-form-urlencoded",
-        'Expect': "100-continue",
-        'X-Unity-Version': "2018.4.11f1",
-        'X-GA': "v1 1",
-        'ReleaseVersion': "OB56"
-    }
-    try:
-        response = requests.post(url, data=edata, headers=headers, verify=False, timeout=10)
-        response.raise_for_status()
-        binary_data = response.content
-        decoded_info = decode_protobuf_profile_info(binary_data)
-        return decoded_info
-    except requests.exceptions.HTTPError as e:
-        print(f"HTTP error in make_profile_check_request for token {token_value[:10]}...: {e.response.status_code} - {e.response.text[:100]}")
-    except requests.exceptions.RequestException as e:
-        print(f"Request error in make_profile_check_request for token {token_value[:10]}...: {e}")
-    except Exception as e:
-        print(f"Unexpected error in make_profile_check_request for token {token_value[:10]}... processing response: {e}")
-    return None
-
-def decode_protobuf_profile_info(binary_data):
-    try:
-        items = like_count_pb2.Info()
-        items.ParseFromString(binary_data)
-        return items
-    except Exception as e:
-        print(f"Error decoding Protobuf profile data: {e}")
-        return None
+import visit_count_pb2
 
 app = Flask(__name__)
 
+BRAND = "MASTER"
+
+# API key: set API_KEY in Vercel Environment Variables (default: MASTER)
+VALID_API_KEYS = {os.environ.get("API_KEY", "MASTER")}
+
+# Set VERIFY_SSL=0 in env only if the game server rejects the certificate
+VERIFY_SSL = os.environ.get("VERIFY_SSL", "1") != "0"
+REQUEST_TIMEOUT = 15
+MAX_LIKES_PER_CALL = 100
+
+# Daily limit (in-memory; resets at 4:00 AM IST, also on server cold start)
+daily_limit = int(os.environ.get("DAILY_LIMIT", "200"))
+used_count = 0
+_last_reset_day = None
+
+IST = timezone(timedelta(hours=5, minutes=30))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _reset_if_new_day():
+    """Reset the counter every day at 4:00 AM IST."""
+    global used_count, _last_reset_day
+    day = (datetime.now(IST) - timedelta(hours=4)).date()
+    if day != _last_reset_day:
+        _last_reset_day = day
+        used_count = 0
+
+
+def load_tokens(region):
+    try:
+        if region == "IND":
+            name = "token_ind.json"
+        elif region in {"BR", "US", "SAC", "NA"}:
+            name = "token_br.json"
+        else:
+            name = "token_bd.json"
+        with open(os.path.join(BASE_DIR, name), "r") as f:
+            tokens = json.load(f)
+        return tokens
+    except Exception as e:
+        app.logger.error(f"Error loading tokens for region {region}: {e}")
+        return None
+
+
+def encrypt_message(plaintext):
+    try:
+        key = b'4>!?DMF*4U+:T$.4'
+        iv = b'tru1*eN!tIC.b}j~'
+        cipher = AES.new(key, AES.MODE_CBC, iv)
+        padded_message = pad(plaintext, AES.block_size)
+        encrypted_message = cipher.encrypt(padded_message)
+        return binascii.hexlify(encrypted_message).decode('utf-8')
+    except Exception as e:
+        app.logger.error(f"Error encrypting message: {e}")
+        return None
+
+
+def create_protobuf_message(user_id, region):
+    try:
+        message = like_pb2.like()
+        message.uid = int(user_id)
+        message.region = region
+        return message.SerializeToString()
+    except Exception as e:
+        app.logger.error(f"Error creating protobuf message: {e}")
+        return None
+
+
+def _headers(token):
+    return {
+        "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 9; ASUS_Z01QD Build/PI)",
+        "Connection": "Keep-Alive",
+        "Accept-Encoding": "gzip",
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Expect": "100-continue",
+        "X-Unity-Version": "2018.4.11f1",
+        "X-GA": "v1 1",
+        "ReleaseVersion": "OB56",
+    }
+
+
+async def send_request(encrypted_uid, token, url):
+    try:
+        edata = bytes.fromhex(encrypted_uid)
+        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                url, data=edata, headers=_headers(token), ssl=VERIFY_SSL
+            ) as response:
+                return await response.text()
+    except Exception as e:
+        app.logger.error(f"Exception in send_request: {e}")
+        return None
+
+
+async def send_multiple_requests(uid, region, url, tokens):
+    try:
+        protobuf_message = create_protobuf_message(uid, region)
+        if protobuf_message is None:
+            return None
+        encrypted_uid = encrypt_message(protobuf_message)
+        if encrypted_uid is None:
+            return None
+        # One request per token (a repeated token cannot give another like)
+        count = min(MAX_LIKES_PER_CALL, len(tokens))
+        tasks = [
+            send_request(encrypted_uid, tokens[i]["token"], url)
+            for i in range(count)
+        ]
+        return await asyncio.gather(*tasks, return_exceptions=True)
+    except Exception as e:
+        app.logger.error(f"Exception in send_multiple_requests: {e}")
+        return None
+
+
+def create_protobuf(uid):
+    try:
+        message = uid_generator_pb2.uid_generator()
+        message.saturn_ = int(uid)
+        message.garena = 1
+        return message.SerializeToString()
+    except Exception as e:
+        app.logger.error(f"Error creating uid protobuf: {e}")
+        return None
+
+
+def enc(uid):
+    protobuf_data = create_protobuf(uid)
+    if protobuf_data is None:
+        return None
+    return encrypt_message(protobuf_data)
+
+
+def _base_url(region):
+    if region == "IND":
+        return "https://client.ind.freefiremobile.com"
+    if region in {"BR", "US", "SAC", "NA"}:
+        return "https://client.us.freefiremobile.com"
+    return "https://clientbp.ppmainecoonghj.com"
+
+
+def make_request(encrypt, region, token):
+    try:
+        url = _base_url(region) + "/GetPlayerPersonalShow"
+        edata = bytes.fromhex(encrypt)
+        response = requests.post(
+            url, data=edata, headers=_headers(token),
+            verify=VERIFY_SSL, timeout=REQUEST_TIMEOUT,
+        )
+        decoded = visit_count_pb2.Info()
+        decoded.ParseFromString(response.content)
+        return decoded
+    except DecodeError as e:
+        app.logger.error(f"DecodeError: {e}")
+        return None
+    except Exception as e:
+        app.logger.error(f"Error in make_request: {e}")
+        return None
+
+
+def _json(data, status=200):
+    return app.response_class(
+        response=json.dumps(data, separators=(',', ':')),
+        status=status,
+        mimetype='application/json',
+    )
+
+
+@app.route('/', methods=['GET'])
+def home():
+    return jsonify({
+        "name": f"{BRAND} LIKE API",
+        "endpoints": ["/like?key=KEY&uid=UID&region=REGION", "/remain"],
+        "credit": BRAND,
+    })
+
+
 @app.route('/like', methods=['GET'])
 def handle_requests():
-    # --- API KEY CHECK ---
-    key = request.args.get('key')
-    if key != API_KEY:
-        return jsonify(WRONG_KEY_RESPONSE), 401
-    # ----------------------
+    global used_count
+    _reset_if_new_day()
 
-    uid_param = request.args.get("uid")
-    server_name_param = request.args.get("server_name", "").upper()
-    use_random = request.args.get("random", "false").lower() == "true"
+    api_key = request.args.get("key")
+    if api_key not in VALID_API_KEYS:
+        return _json(OrderedDict([
+            ("error", "Invalid or missing API key"),
+            ("status", 3),
+        ]), 401)
 
-    if not uid_param or not server_name_param:
-        return jsonify({
-            "error": "UID and server_name are required",
-            "credits": "@MASTER_FF_01"
-        }), 400
+    uid = request.args.get("uid")
+    region = request.args.get("region", "").upper()
+    if not uid or not region:
+        return {"error": "UID and region are required"}, 400
+    if not uid.isdigit():
+        return {"error": "UID must be numeric"}, 400
 
-    # AB SIRF EK HI FILE SE SARE TOKENS LOAD KARTE HAIN (Regular + Profile check dono ke liye same)
-    all_available_tokens = load_tokens(server_name_param, for_visit=False)
-    if not all_available_tokens:
-        return jsonify({
-            "error": f"No tokens loaded or token file invalid for server {server_name_param}.",
-            "credits": "@MASTER_FF_01"
-        }), 500
+    if used_count >= daily_limit:
+        return _json(OrderedDict([
+            ("error", "Daily limit reached"),
+            ("status", 4),
+            ("daily_limit", daily_limit),
+            ("used", used_count),
+            ("remaining", 0),
+        ]), 429)
 
-    print(f"Total tokens available for {server_name_param}: {len(all_available_tokens)}")
+    try:
+        tokens = load_tokens(region)
+        if not tokens:
+            raise Exception(
+                f"Token file for region {region} is missing or empty. "
+                "Add token_ind.json / token_br.json / token_bd.json"
+            )
+        token = tokens[0]['token']
+        encrypted_uid = enc(uid)
+        if encrypted_uid is None:
+            raise Exception("Encryption of UID failed.")
 
-    # Profile check ke liye bhi yahi se ek token le lo (e.g. first token)
-    token_for_profile_check = all_available_tokens[0] if all_available_tokens else None
-    if not token_for_profile_check:
-        return jsonify({
-            "error": f"Cannot get a token for profile check from {server_name_param}.",
-            "credits": "@MASTER_FF_01"
-        }), 500
+        before = make_request(encrypted_uid, region, token)
+        if before is None:
+            raise Exception("Failed to get initial info.")
+        before_like = before.AccountInfo.Likes
 
-    # Get the batch of tokens for like sending
-    if use_random:
-        tokens_for_like_sending = get_random_batch_tokens(server_name_param, all_available_tokens)
-        print(f"Using RANDOM batch selection for {server_name_param}")
-    else:
-        tokens_for_like_sending = get_next_batch_tokens(server_name_param, all_available_tokens)
-        print(f"Using ROTATING batch selection for {server_name_param}")
-    
-    encrypted_player_uid_for_profile = enc_profile_check_payload(uid_param)
-    
-    # Get likes BEFORE using profile check token
-    before_info = make_profile_check_request(encrypted_player_uid_for_profile, server_name_param, token_for_profile_check)
-    before_like_count = 0
-    
-    if before_info and hasattr(before_info, 'AccountInfo'):
-        before_like_count = int(before_info.AccountInfo.Likes)
-    else:
-        print(f"Could not reliably fetch 'before' profile info for UID {uid_param} on {server_name_param}.")
+        like_url = _base_url(region) + "/LikeProfile"
+        asyncio.run(send_multiple_requests(uid, region, like_url, tokens))
 
-    print(f"UID {uid_param} ({server_name_param}): Likes before = {before_like_count}")
+        after = make_request(encrypted_uid, region, token)
+        if after is None:
+            raise Exception("Failed to get final info.")
+        after_like = after.AccountInfo.Likes
+        like_given = after_like - before_like
+        status = 1 if like_given > 0 else 2
 
-    # Determine the URL for sending likes
-    if server_name_param == "IND":
-        like_api_url = "https://client.ind.freefiremobile.com/LikeProfile"
-    elif server_name_param in {"BR", "US", "SAC", "NA"}:
-        like_api_url = "https://client.us.freefiremobile.com/LikeProfile"
-    else:
-        like_api_url = "https://clientbp.ppmainecoonghj.com/LikeProfile"
+        if status == 1:
+            used_count += 1
 
-    if tokens_for_like_sending:
-        print(f"Using token batch for {server_name_param} (size {len(tokens_for_like_sending)}) to send likes.")
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(send_likes_with_token_batch(uid_param, server_name_param, like_api_url, tokens_for_like_sending))
-        finally:
-            loop.close()
-    else:
-        print(f"Skipping like sending for UID {uid_param} as no tokens available for like sending.")
-        
-    # Get likes AFTER using profile check token (same token pool se)
-    after_info = make_profile_check_request(encrypted_player_uid_for_profile, server_name_param, token_for_profile_check)
-    after_like_count = before_like_count
-    actual_player_uid_from_profile = int(uid_param)
-    player_nickname_from_profile = "N/A"
+        return _json(OrderedDict([
+            ("LikesGivenByAPI", like_given),
+            ("LikesafterCommand", after_like),
+            ("LikesbeforeCommand", before_like),
+            ("PlayerNickname", after.AccountInfo.PlayerNickname),
+            ("Level", after.AccountInfo.Levels),
+            ("Region", after.AccountInfo.PlayerRegion),
+            ("UID", after.AccountInfo.UID),
+            ("status", status),
+            ("daily_limit", daily_limit),
+            ("used", used_count),
+            ("remaining", max(daily_limit - used_count, 0)),
+            ("credit", BRAND),
+        ]))
 
-    if after_info and hasattr(after_info, 'AccountInfo'):
-        after_like_count = int(after_info.AccountInfo.Likes)
-        actual_player_uid_from_profile = int(after_info.AccountInfo.UID)
-        if after_info.AccountInfo.PlayerNickname:
-            player_nickname_from_profile = str(after_info.AccountInfo.PlayerNickname)
-        else:
-            player_nickname_from_profile = "N/A"
-    else:
-        print(f"Could not reliably fetch 'after' profile info for UID {uid_param} on {server_name_param}.")
+    except Exception as e:
+        app.logger.error(f"Error: {e}")
+        return {"error": str(e)}, 500
 
-    print(f"UID {uid_param} ({server_name_param}): Likes after = {after_like_count}")
 
-    likes_increment = after_like_count - before_like_count
-    request_status = 1 if likes_increment > 0 else (2 if likes_increment == 0 else 3)
+@app.route('/remain', methods=['GET'])
+def remain_info():
+    _reset_if_new_day()
+    return jsonify({
+        "daily_limit": daily_limit,
+        "remaining": max(daily_limit - used_count, 0),
+        "used": used_count,
+        "reset_info": "4:00 AM IST",
+        "credit": BRAND,
+    })
 
-    response_data = {
-        "LikesGivenByAPI": likes_increment,
-        "LikesafterCommand": after_like_count,
-        "LikesbeforeCommand": before_like_count,
-        "PlayerNickname": player_nickname_from_profile,
-        "UID": actual_player_uid_from_profile,
-        "status": request_status,
-        "Note": f"Used same token pool for profile check and {'random' if use_random else 'rotating'} batch of {len(tokens_for_like_sending)} tokens for like sending.",
-        "credits": "@MASTER_FF_01"
-    }
-    return jsonify(response_data)
-
-@app.route('/token_info', methods=['GET'])
-def token_info():
-    # --- API KEY CHECK ---
-    key = request.args.get('key')
-    if key != API_KEY:
-        return jsonify(WRONG_KEY_RESPONSE), 401
-    # ----------------------
-
-    """Endpoint to check token counts for each server"""
-    servers = ["IND", "BD", "BR", "US", "SAC", "NA"]
-    info = {}
-    
-    for server in servers:
-        regular_tokens = load_tokens(server, for_visit=False)
-        # Visit tokens ab exist nahi karte, bas same regular tokens hi dikhao
-        info[server] = {
-            "regular_tokens": len(regular_tokens),
-            "visit_tokens": "Not used anymore (same as regular tokens)"
-        }
-    
-    # Add credits to the response
-    response = {
-        "servers": info,
-        "credits": "@MASTER_FF_01"
-    }
-    return jsonify(response)
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=True, use_reloader=False)
+    app.run(debug=False)

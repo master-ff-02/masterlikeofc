@@ -25,10 +25,10 @@ import visit_count_pb2
 
 app = Flask(__name__)
 
-BRAND = "MASTER"
+BRAND = "ᎷᴀꜱᴛᴇᏒ"
 
 # API key: set API_KEY in Vercel Environment Variables (default: MASTER)
-VALID_API_KEYS = {os.environ.get("API_KEY", "MASTER")}
+VALID_API_KEYS = {os.environ.get("API_KEY", "MASTERR")}
 
 # Set VERIFY_SSL=0 in env only if the game server rejects the certificate
 VERIFY_SSL = os.environ.get("VERIFY_SSL", "1") != "0"
